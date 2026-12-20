@@ -1,9 +1,22 @@
 <?php
+// Persistent login lifetime in seconds (0 = browser-session cookie only).
+// 30 days by default; the cookie expiry is refreshed on every request.
+if (!defined('SESSION_LIFETIME')) {
+    define('SESSION_LIFETIME', 30 * 24 * 60 * 60);
+}
+
 if (session_status() === PHP_SESSION_NONE) {
+    // Keep PHP's server-side session GC threshold in sync with the cookie
+    // lifetime, otherwise idle sessions are reaped after gc_maxlifetime
+    // (1440s by default) even though the browser still holds the cookie.
+    if (SESSION_LIFETIME > 0) {
+        ini_set('session.gc_maxlifetime', (string)SESSION_LIFETIME);
+    }
+
     $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
         || (($_SERVER['SERVER_PORT'] ?? '') == 443);
     session_set_cookie_params([
-        'lifetime' => 0,
+        'lifetime' => SESSION_LIFETIME,
         'path' => '/',
         'httponly' => true,
         'secure' => $isHttps,
