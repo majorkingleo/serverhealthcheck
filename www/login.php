@@ -6,34 +6,78 @@ if (isLoggedIn()) {
     exit;
 }
 
-error_log('post request: ' . print_r($_POST, true));
-
 $error = '';
+
+// Brute-force protection: sliding window of failed attempts.
+$maxFailsPerUser = 5;
+$maxFailsPerIp = 20;
+$lockoutMinutes = 15;
+// Valid bcrypt hash used to keep timing constant when the user does not exist.
+$dummyHash = '$2y$12$72vp2.9JkyOHPTYaO3eC/uJmmXltLjAfmMDL0eYSC3ihQF38Bwzvm';
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $clientIp = $_SERVER['REMOTE_ADDR'] ?? 'unknown';
+    $username = trim($_POST['username'] ?? '');
+    $password = $_POST['password'] ?? '';
+
     try {
         $pdo = getDB();
-        $username = $_POST['username'] ?? '';
-        $password = $_POST['password'] ?? '';
+
+        // Occasionally prune old attempt rows (keep the table small).
+        if (random_int(1, 100) === 1) {
+            $pdo->exec("DELETE FROM login_attempts WHERE attempted_at < NOW() - INTERVAL 1 DAY");
+        }
 
         if ($username && $password) {
-            $stmt = $pdo->prepare("SELECT id, password_hash, is_admin FROM users WHERE username = ?");
-            $stmt->execute([$username]);
-            $user = $stmt->fetch(PDO::FETCH_ASSOC);
+            $stmt = $pdo->prepare(
+                "SELECT
+                    COALESCE(SUM(username = ?), 0) AS user_fails,
+                    COALESCE(SUM(ip = ?), 0) AS ip_fails
+                 FROM login_attempts
+                 WHERE success = 0
+                   AND attempted_at > NOW() - INTERVAL {$lockoutMinutes} MINUTE"
+            );
+            $stmt->execute([$username, $clientIp]);
+            $fails = $stmt->fetch(PDO::FETCH_ASSOC);
 
-            if ($user && password_verify($password, $user['password_hash'])) {
-                $_SESSION['user_id'] = $user['id'];
-                $_SESSION['username'] = $username;
-                $_SESSION['is_admin'] = (bool)$user['is_admin'];
-                header('Location: index.php');
-                exit;
+            if ((int)$fails['user_fails'] >= $maxFailsPerUser || (int)$fails['ip_fails'] >= $maxFailsPerIp) {
+                $error = "Too many failed login attempts. Please try again in {$lockoutMinutes} minutes.";
+                $log = $pdo->prepare("INSERT INTO login_attempts (ip, username, success) VALUES (?, ?, 0)");
+                $log->execute([$clientIp, $username]);
+                error_log("Login rate limit hit for '{$username}' from {$clientIp}");
             } else {
+                $stmt = $pdo->prepare("SELECT id, password_hash, is_admin FROM users WHERE username = ?");
+                $stmt->execute([$username]);
+                $user = $stmt->fetch(PDO::FETCH_ASSOC);
+
+                // Always run password_verify to avoid timing differences between
+                // existing and non-existing usernames.
+                $hashToCheck = $user ? $user['password_hash'] : $dummyHash;
+                $passwordOk = password_verify($password, $hashToCheck);
+
+                if ($user && $passwordOk) {
+                    $pdo->prepare("INSERT INTO login_attempts (ip, username, success) VALUES (?, ?, 1)")
+                        ->execute([$clientIp, $username]);
+                    // Invalidate any pre-login session ID (session fixation protection).
+                    session_regenerate_id(true);
+                    $_SESSION['user_id'] = $user['id'];
+                    $_SESSION['username'] = $username;
+                    $_SESSION['is_admin'] = (bool)$user['is_admin'];
+                    header('Location: index.php');
+                    exit;
+                }
+
+                $pdo->prepare("INSERT INTO login_attempts (ip, username, success) VALUES (?, ?, 0)")
+                    ->execute([$clientIp, $username]);
+                error_log("Failed login for '{$username}' from {$clientIp}");
                 $error = 'Invalid username or password';
             }
         } else {
             $error = 'Please enter username and password';
         }
     } catch (PDOException $e) {
-        $error = 'Database error: ' . $e->getMessage();
+        error_log('Login database error: ' . $e->getMessage());
+        $error = 'Login is temporarily unavailable. Please try again later.';
     }
 }
 ?>

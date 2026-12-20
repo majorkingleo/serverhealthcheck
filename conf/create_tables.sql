@@ -17,6 +17,17 @@ CREATE TABLE IF NOT EXISTS users (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Login attempt log (brute-force protection)
+CREATE TABLE IF NOT EXISTS login_attempts (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    ip VARCHAR(45) NOT NULL,
+    username VARCHAR(50) NOT NULL,
+    success BOOLEAN NOT NULL DEFAULT FALSE,
+    attempted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_login_attempts_ip_time (ip, attempted_at),
+    INDEX idx_login_attempts_user_time (username, attempted_at)
+);
+
 -- Health checks results table
 CREATE TABLE IF NOT EXISTS health_checks (
     id INT AUTO_INCREMENT PRIMARY KEY,
