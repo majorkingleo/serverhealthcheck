@@ -121,6 +121,50 @@ button:hover {
     color: #dc3545;
 }
 
+.success {
+    color: #28a745;
+}
+
+.totp-secret {
+    font-family: monospace;
+    font-size: 1rem;
+    background: #f9f9f9;
+    padding: 0.5rem;
+    border-radius: 4px;
+    white-space: pre-wrap;
+    word-break: break-all;
+    user-select: all;
+}
+
+.dark-theme .totp-secret {
+    background: #555;
+}
+
+.qr-code {
+    text-align: center;
+    margin: 1rem 0;
+}
+
+.qr-code svg {
+    width: 220px;
+    height: 220px;
+    max-width: 100%;
+    background: #fff;
+    padding: 8px;
+    border-radius: 4px;
+    box-sizing: border-box;
+}
+
+.login-container h2 {
+    font-size: 1.1rem;
+    margin: 1.5rem 0 0.5rem;
+}
+
+.login-alt-link {
+    text-align: center;
+    margin-top: 1rem;
+}
+
 .login-container ul {
     list-style: none;
     padding: 0;
